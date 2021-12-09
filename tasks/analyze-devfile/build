@@ -1,3 +1,5 @@
+#!/bin/bash
+
 # local build script
 
 # to prevent forks from accidentally pushing to redhat-appstudio
