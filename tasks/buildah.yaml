@@ -1,6 +1,8 @@
 apiVersion: tekton.dev/v1beta1
 kind: Task
 metadata:
+  labels:
+    build-definition.include: add-sbom-and-push
   annotations:
     tekton.dev/pipelines.minVersion: 0.12.1
     tekton.dev/tags: image-build
@@ -13,13 +15,9 @@ spec:
   - description: Reference of the image buildah will produce.
     name: IMAGE
     type: string
-  - default: registry.access.redhat.com/ubi8/buildah@sha256:31f84b19a0774be7cfad751be38fc97f5e86cefd26e0abaec8047ddc650b00bf
+  - default: registry.access.redhat.com/ubi8/buildah:8.6-12@sha256:82aa9592f3262313ec52f7a2335641e2581b0d0d9807980846d0539bb77d0657
     description: The location of the buildah builder image.
     name: BUILDER_IMAGE
-    type: string
-  - default: vfs
-    description: Set buildah storage driver
-    name: STORAGE_DRIVER
     type: string
   - default: ./Dockerfile
     description: Path to the Dockerfile to build.
@@ -32,10 +30,6 @@ spec:
   - default: "true"
     description: Verify the TLS on the registry endpoint (for push/pull to a non-TLS registry)
     name: TLSVERIFY
-    type: string
-  - default: oci
-    description: The format of the built container, oci or docker
-    name: FORMAT
     type: string
   - default: ""
     description: Extra parameters passed for the build command when building images.
@@ -50,6 +44,12 @@ spec:
     name: IMAGE_DIGEST
   - description: Image repository where the built image was pushed
     name: IMAGE_URL
+  stepTemplate:
+    env:
+    - name: BUILDAH_FORMAT
+      value: oci
+    - name: STORAGE_DRIVER
+      value: vfs
   steps:
   - image: $(params.BUILDER_IMAGE)
     name: build
@@ -61,87 +61,15 @@ spec:
         memory: 512Mi
         cpu: 10m
     script: |
-      buildah --storage-driver=$(params.STORAGE_DRIVER) bud \
-        $(params.BUILD_EXTRA_ARGS) --format=$(params.FORMAT) \
+      buildah bud \
+        $(params.BUILD_EXTRA_ARGS) \
         --tls-verify=$(params.TLSVERIFY) --no-cache \
         -f $(params.DOCKERFILE) -t $(params.IMAGE) $(params.CONTEXT)
-      buildah push --storage-driver=$(params.STORAGE_DRIVER) $(params.IMAGE) oci:/var/lib/containers/oci
+      buildah push $(params.IMAGE) oci:/var/lib/containers/oci
     volumeMounts:
     - mountPath: /var/lib/containers
       name: varlibcontainers
     workingDir: $(workspaces.source.path)
-  - image: quay.io/redhat-appstudio/syft:v0.46.2
-    name: sbom-source
-    args:
-      - dir:$(workspaces.source.path)
-      - --file=$(workspaces.source.path)/sbom-source.json
-      - --output=cyclonedx-json
-  - image: quay.io/redhat-appstudio/syft:v0.46.2
-    name: sbom-image
-    args:
-      - oci-dir:/var/lib/containers/oci
-      - --file=$(workspaces.source.path)/sbom-image.json
-      - --output=cyclonedx-json
-    volumeMounts:
-    - mountPath: /var/lib/containers
-      name: varlibcontainers
-  - image: registry.redhat.io/ubi8/python-39:1-51
-    name: merge-sboms
-    script: |
-      #!/bin/python3
-      import json
-
-      with open("./sbom-image.json") as f:
-        image_sbom = json.load(f)
-
-      with open("./sbom-source.json") as f:
-        source_sbom = json.load(f)
-
-      def get_identifier(component):
-        return component["name"] + '@' + component.get("version", "")
-
-      existing_components = [get_identifier(component) for component in image_sbom["components"]]
-
-      for component in source_sbom["components"]:
-        if get_identifier(component) not in existing_components:
-          image_sbom["components"].append(component)
-
-      image_sbom["components"].sort(key=lambda c: get_identifier(c))
-
-      with open("./sbom.json", "w") as f:
-        json.dump(image_sbom, f)
-    workingDir: $(workspaces.source.path)
-    securityContext:
-      runAsUser: 0
-  - image: $(params.BUILDER_IMAGE)
-    name: inject-sbom
-    resources: {}
-    script: |
-      container=$(buildah from --storage-driver=$(params.STORAGE_DRIVER) --pull-never $(params.IMAGE))
-      buildah --storage-driver=$(params.STORAGE_DRIVER) copy $container sbom.json /root/
-      buildah --storage-driver=$(params.STORAGE_DRIVER) commit $container $(params.IMAGE)
-    volumeMounts:
-    - mountPath: /var/lib/containers
-      name: varlibcontainers
-    workingDir: $(workspaces.source.path)
-  - image: $(params.BUILDER_IMAGE)
-    name: push
-    resources: {}
-    script: |
-      buildah --storage-driver=$(params.STORAGE_DRIVER) push \
-        $(params.PUSH_EXTRA_ARGS) --tls-verify=$(params.TLSVERIFY) \
-        --digestfile $(workspaces.source.path)/image-digest $(params.IMAGE) \
-        docker://$(params.IMAGE)
-    volumeMounts:
-    - mountPath: /var/lib/containers
-      name: varlibcontainers
-    workingDir: $(workspaces.source.path)
-  - image: $(params.BUILDER_IMAGE)
-    name: digest-to-results
-    resources: {}
-    script: |
-      cat "$(workspaces.source.path)"/image-digest | tee $(results.IMAGE_DIGEST.path)
-      echo "$(params.IMAGE)" | tee $(results.IMAGE_URL.path)
   volumes:
   - emptyDir: {}
     name: varlibcontainers
