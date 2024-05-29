@@ -179,7 +179,7 @@ spec:
       export SSH_ARGS="-o StrictHostKeyChecking=no"
       mkdir -p scripts
       echo "$BUILD_DIR"
-      ssh $SSH_ARGS "$SSH_HOST"  mkdir -p "$BUILD_DIR/workspaces" "$BUILD_DIR/scripts"
+      ssh $SSH_ARGS "$SSH_HOST"  mkdir -p "$BUILD_DIR/workspaces" "$BUILD_DIR/scripts" "$BUILD_DIR/volumes"
 
       PORT_FORWARD=""
       PODMAN_PORT_FORWARD=""
@@ -370,8 +370,8 @@ spec:
       buildah images
       buildah tag localhost/rhtap-final-image "$IMAGE"
       container=$(buildah from --pull-never "$IMAGE")
-      buildah mount "$container" | tee /workspace/container_path
-      echo $container > /workspace/container_name
+      buildah mount "$container" | tee $(workspaces.source.path)/container_path
+      echo $container > $(workspaces.source.path)/container_name
     securityContext:
       capabilities:
         add:
