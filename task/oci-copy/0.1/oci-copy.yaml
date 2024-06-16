@@ -9,8 +9,7 @@ metadata:
     build.appstudio.redhat.com/build_type: oci-artifact
   name: oci-copy
 spec:
-  description: |-
-    TODO
+  description: Given a file in the user's source directory, copy content from arbitrary urls into the OCI registry.
   params:
     - description: Reference of the image we will push
       name: IMAGE
