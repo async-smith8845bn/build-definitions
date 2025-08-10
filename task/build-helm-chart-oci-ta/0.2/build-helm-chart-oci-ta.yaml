@@ -3,6 +3,10 @@ apiVersion: tekton.dev/v1beta1
 kind: Task
 metadata:
   name: build-helm-chart-oci-ta
+  annotations:
+    build.appstudio.redhat.com/expires-on: "2025-09-01T00:00:00Z"
+    build.appstudio.redhat.com/expiry-message: This task is deprecated, please
+      remove it from your pipeline. You can use build-helm-chart-oci-ta v0.3 instead.
   labels:
     app.kubernetes.io/version: "0.2"
 spec:
