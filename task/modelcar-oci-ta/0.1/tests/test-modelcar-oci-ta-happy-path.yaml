@@ -136,6 +136,7 @@ spec:
       taskSpec:
         params:
           - name: IMAGE_REF
+          - name: IMAGE_URL
           - name: SBOM_BLOB_URL
         volumes:
           - name: trusted-ca
@@ -155,6 +156,8 @@ spec:
             env:
               - name: IMAGE_REF
                 value: $(params.IMAGE_REF)
+              - name: IMAGE_URL
+                value: $(params.IMAGE_URL)
               - name: SBOM_BLOB_URL
                 value: $(params.SBOM_BLOB_URL)
             image: quay.io/konflux-ci/appstudio-utils:1610c1fc4cfc9c9053dbefc1146904a4df6659ef@sha256:90ac97b811073cb99a23232c15a08082b586c702b85da6200cf54ef505e3c50c
@@ -164,6 +167,18 @@ spec:
 
               echo "Confirm we can inspect the image"
               skopeo inspect "docker://${IMAGE_REF//:latest/}"
+
+              echo "Confirm the image is single-arch; multiarch not supported"
+              mediaType=$(skopeo inspect --raw "docker://${IMAGE_REF//:latest/}" | jq -r .mediaType)
+              if [ "$mediaType" != "application/vnd.oci.image.manifest.v1+json" ]; then
+                  echo "Image is not single-arch." && exit 1
+              fi
+
+              echo "Confirm the image is amd64 - the one matching the single-arch base image we provided"
+              mediaType=$(skopeo inspect "docker://${IMAGE_REF//:latest/}" | jq -r .Architecture)
+              if [ "$mediaType" != "amd64" ]; then
+                  echo "Image is not amd64." && exit 1
+              fi
 
               echo "Confirm the contents of the filesystem"
               mkdir contents/ && pushd contents/
